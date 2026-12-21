@@ -42,6 +42,13 @@ a{color:var(--leaf)}
   <button id="add">Add and start tracking</button>
 </div>
 
+<div class="row">
+  <select id="period" aria-label="Period">
+    <option value="today">Today so far</option><option value="yesterday">Yesterday</option>
+    <option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+  </select>
+</div>
+<p id="range"></p>
 <div class="row" id="stats"></div>
 <div class="scroll"><table id="table"></table></div>
 
@@ -70,7 +77,6 @@ const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'
 const num = n => n == null ? '–' : Math.round(n).toLocaleString('en-IN');
 const hist = code => data.history.filter(h => h.code === code).sort((a, b) => a.date.localeCompare(b.date));
 const latest = (h, k) => { const r = [...h].reverse().find(x => x[k] !== ''); return r ? Number(r[k]) : null; };
-const gain = h => h.length > 1 ? latest(h, 'views') - latest(h.slice(0, -1), 'views') : null;
 
 async function send(body) {
   $('msg').textContent = 'Working…';
@@ -87,21 +93,36 @@ async function send(body) {
 }
 
 function render() {
+  const p = $('period').value;
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const shift = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+  const show = d => d.split('-').reverse().join('/');
+  const end = p === 'yesterday' ? shift(today, -1) : today;
+  const start = p === 'today' || p === 'yesterday' ? end : shift(today, 1 - p);
+  const base = shift(start, -1);
+  const keys = ['views','likes','comments','reposts','shares','saves'];
+  $('range').textContent = show(start) + ' 12 AM to ' + (p === 'yesterday' ? '12 AM next day' : 'last fetch on ' + show(today)) + '. * means partial: tracking began later.';
   const list = data.videos.map(v => {
-    const h = hist(v.code), o = { ...v, gain: gain(h) };
-    ['views','likes','comments','reposts','shares','saves'].forEach(k => o[k] = latest(h, k));
-    o.cpm = o.views && +v.amount ? v.amount / o.views * 1000 : null;
+    const h = hist(v.code).filter(r => r.date <= end), o = { ...v };
+    // yesterday needs its own closing row
+    const has = p !== 'yesterday' || h.some(r => r.date === end);
+    keys.forEach(k => {
+      const f = h.filter(r => r[k] !== '');
+      const before = f.filter(r => r.date <= base).pop();
+      const from = before || f[0], to = f[f.length - 1];
+      o[k] = has && from && (before || from !== to) ? to[k] - from[k] : null;
+    });
+    o.partial = !h.some(r => r.date <= base);
+    o.total = latest(h, 'views');
+    o.cpm = o.total && +v.amount ? v.amount / o.total * 1000 : null;
     return o;
-  }).sort((a, b) => b.views - a.views);
-  const sum = k => list.reduce((t, v) => t + (+v[k] || 0), 0);
-  const cpm = sum('views') && sum('amount') / sum('views') * 1000;
-  $('stats').innerHTML = [['Views', num(sum('views'))], ['Increase since last day', num(sum('gain'))],
-    ['Shares', num(sum('shares'))], ['Saves', num(sum('saves'))], ['Paid ₹', num(sum('amount'))],
-    ['₹ per 1,000 views', cpm ? cpm.toFixed(2) : '–']]
-    .map(([l, v]) => `<div class="stat">${l}<b>${v}</b></div>`).join('');
-  $('table').innerHTML = '<tr><th>Vlogger</th><th>Views</th><th>Increase</th><th>Likes</th><th>Comments</th><th>Reposts</th><th>Shares</th><th>Saves</th><th>₹ / 1,000</th><th>Status</th><th></th></tr>'
-    + list.map(v => `<tr><td><a href="https://www.instagram.com/reel/${esc(v.code)}/" target="_blank" rel="noopener">${esc(v.name || v.username)}</a></td>`
-    + ['views','gain','likes','comments','reposts','shares','saves'].map(k => `<td>${num(v[k])}</td>`).join('')
+  }).sort((a, b) => (b.posted || '').localeCompare(a.posted || ''));
+  const sum = k => list.some(v => v[k] != null) ? list.reduce((t, v) => t + (+v[k] || 0), 0) : null;
+  $('stats').innerHTML = [['New views', 'views'], ['New likes', 'likes'], ['New comments', 'comments'], ['New shares', 'shares'], ['New saves', 'saves'], ['Total views', 'total']]
+    .map(([l, k]) => `<div class="stat">${l}<b>${num(sum(k))}</b></div>`).join('');
+  $('table').innerHTML = '<tr><th>Vlogger</th><th>Posted on</th><th>Total views</th><th>New views</th><th>New likes</th><th>New comments</th><th>New reposts</th><th>New shares</th><th>New saves</th><th>₹ / 1,000</th><th>Status</th><th></th></tr>'
+    + list.map(v => `<tr><td><a href="https://www.instagram.com/reel/${esc(v.code)}/" target="_blank" rel="noopener">${esc(v.name || v.username)}</a>${v.partial ? ' *' : ''}</td><td>${v.posted ? show(v.posted) : '–'}</td>`
+    + ['total', ...keys].map(k => `<td>${num(v[k])}</td>`).join('')
     + `<td>${v.cpm ? v.cpm.toFixed(2) : '–'}</td><td>${esc(v.status)}</td><td><button data-code="${esc(v.code)}">${v.active === 'yes' ? 'Pause' : 'Resume'}</button></td></tr>`).join('');
   const chosen = $('video').value;
   $('video').innerHTML = list.map(v => `<option value="${esc(v.code)}">${esc(v.name || v.username)} (${esc(v.code)})</option>`).join('');
@@ -119,6 +140,7 @@ function draw() {
     options: { maintainAspectRatio: false } });
 }
 
+$('period').onchange = () => data && render();
 $('open').onclick = () => send({ action: 'list' });
 $('refresh').onclick = () => send({ action: 'refresh' });
 $('video').onchange = $('metric').onchange = draw;
