@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AAB video tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f2;--fg:#17261c;--card:#fff;--line:#d5ddd0;--leaf:#1f6b3a;--chili:#b3341f}
+@media(prefers-color-scheme:dark){:root{--bg:#121a14;--fg:#e8efe6;--card:#1a241d;--line:#304035;--leaf:#6fc48a;--chili:#ff8a73}}
+body{margin:0 auto;max-width:1100px;padding:16px;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+h1{color:var(--leaf);border-bottom:4px double var(--leaf);padding-bottom:8px;font-family:Georgia,serif}
+input,select,button{font:inherit;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--fg)}
+button{cursor:pointer;border-color:var(--leaf)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.stat{flex:1 1 130px;background:var(--card);border-left:4px solid var(--leaf);padding:8px 12px}
+.stat b{display:block;font-size:22px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card)}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}
+a{color:var(--leaf)}
+#msg{color:var(--chili)}
+.chart{height:300px}
+</style>
+</head>
+<body>
+<h1>Alangudi Aachi video tracker</h1>
+<div class="row">
+  <input id="pass" type="password" placeholder="Passcode">
+  <button id="open">Open dashboard</button>
+  <button id="refresh">Fetch latest numbers</button>
+</div>
+<p id="msg" role="status"></p>
+
+<h2>Add a video</h2>
+<div class="row">
+  <input id="link" placeholder="Reel link">
+  <input id="username" placeholder="Vlogger username">
+  <input id="name" placeholder="Vlogger name">
+  <input id="amount" type="number" min="0" placeholder="Amount paid ₹">
+  <button id="add">Add and start tracking</button>
+</div>
+
+<div class="row" id="stats"></div>
+<div class="scroll"><table id="table"></table></div>
+
+<h2>Daily growth</h2>
+<div class="row">
+  <select id="video"></select>
+  <select id="metric">
+    <option>views</option><option>likes</option><option>comments</option>
+    <option>reposts</option><option>shares</option><option>saves</option>
+  </select>
+</div>
+<div class="chart"><canvas id="chart"></canvas></div>
+
+<h2>Enter shares and saves from a screenshot</h2>
+<div class="row">
+  <input id="shares" type="number" min="0" placeholder="Shares">
+  <input id="saves" type="number" min="0" placeholder="Saves">
+  <button id="manual">Save for selected video</button>
+</div>
+
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbxfTGCF54bf2NHBB3x0ISwfYxEZOGMjXBEJfApsEomPoGYknsxRJKoPNL30t3oKncxA/exec';
+const $ = id => document.getElementById(id);
+let data, chart;
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const num = n => n == null ? '–' : Math.round(n).toLocaleString('en-IN');
+const hist = code => data.history.filter(h => h.code === code).sort((a, b) => a.date.localeCompare(b.date));
+const latest = (h, k) => { const r = [...h].reverse().find(x => x[k] !== ''); return r ? Number(r[k]) : null; };
+const gain = h => h.length > 1 ? latest(h, 'views') - latest(h.slice(0, -1), 'views') : null;
+
+async function send(body) {
+  $('msg').textContent = 'Working…';
+  try {
+    const r = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, pass: $('pass').value }) });
+    const out = await r.json();
+    if (out.error) throw new Error(out.error);
+    data = out;
+    render();
+    $('msg').textContent = (data.lastRun ? 'Last fetch: ' + new Date(data.lastRun).toLocaleString('en-IN') : 'No fetch yet')
+      + (data.collabError ? '. Collab data failed: ' + data.collabError : '');
+    return true;
+  } catch (e) { $('msg').textContent = e.message; return false; }
+}
+
+function render() {
+  const list = data.videos.map(v => {
+    const h = hist(v.code), o = { ...v, gain: gain(h) };
+    ['views','likes','comments','reposts','shares','saves'].forEach(k => o[k] = latest(h, k));
+    o.cpm = o.views && +v.amount ? v.amount / o.views * 1000 : null;
+    return o;
+  }).sort((a, b) => b.views - a.views);
+  const sum = k => list.reduce((t, v) => t + (+v[k] || 0), 0);
+  const cpm = sum('views') && sum('amount') / sum('views') * 1000;
+  $('stats').innerHTML = [['Views', num(sum('views'))], ['Increase since last day', num(sum('gain'))],
+    ['Shares', num(sum('shares'))], ['Saves', num(sum('saves'))], ['Paid ₹', num(sum('amount'))],
+    ['₹ per 1,000 views', cpm ? cpm.toFixed(2) : '–']]
+    .map(([l, v]) => `<div class="stat">${l}<b>${v}</b></div>`).join('');
+  $('table').innerHTML = '<tr><th>Vlogger</th><th>Views</th><th>Increase</th><th>Likes</th><th>Comments</th><th>Reposts</th><th>Shares</th><th>Saves</th><th>₹ / 1,000</th><th>Status</th><th></th></tr>'
+    + list.map(v => `<tr><td><a href="https://www.instagram.com/reel/${esc(v.code)}/" target="_blank" rel="noopener">${esc(v.name || v.username)}</a></td>`
+    + ['views','gain','likes','comments','reposts','shares','saves'].map(k => `<td>${num(v[k])}</td>`).join('')
+    + `<td>${v.cpm ? v.cpm.toFixed(2) : '–'}</td><td>${esc(v.status)}</td><td><button data-code="${esc(v.code)}">${v.active === 'yes' ? 'Pause' : 'Resume'}</button></td></tr>`).join('');
+  const chosen = $('video').value;
+  $('video').innerHTML = list.map(v => `<option value="${esc(v.code)}">${esc(v.name || v.username)} (${esc(v.code)})</option>`).join('');
+  if (list.some(v => v.code === chosen)) $('video').value = chosen;
+  draw();
+}
+
+function draw() {
+  if (!data) return;
+  const h = hist($('video').value), k = $('metric').value;
+  if (chart) chart.destroy();
+  chart = new Chart($('chart'), { type: 'line',
+    data: { labels: h.map(r => r.date), datasets: [{ label: k, borderColor: '#2f8f52',
+      spanGaps: true, data: h.map(r => r[k] === '' ? null : +r[k]) }] },
+    options: { maintainAspectRatio: false } });
+}
+
+$('open').onclick = () => send({ action: 'list' });
+$('refresh').onclick = () => send({ action: 'refresh' });
+$('video').onchange = $('metric').onchange = draw;
+$('table').onclick = e => e.target.dataset.code && send({ action: 'toggle', code: e.target.dataset.code });
+$('add').onclick = async () => {
+  const ids = ['link','username','name','amount'];
+  if (await send({ action: 'add', ...Object.fromEntries(ids.map(i => [i, $(i).value])) }))
+    ids.forEach(i => $(i).value = '');
+};
+$('manual').onclick = () => $('video').value &&
+  send({ action: 'manual', code: $('video').value, shares: $('shares').value, saves: $('saves').value });
+</script>
+</body>
+</html>
