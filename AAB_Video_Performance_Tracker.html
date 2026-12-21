@@ -6,77 +6,85 @@
 <title>AAB video tracker</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
-:root{color-scheme:light dark;--bg:#f6f7f2;--fg:#17261c;--card:#fff;--line:#d5ddd0;--leaf:#1f6b3a;--chili:#b3341f}
-@media(prefers-color-scheme:dark){:root{--bg:#121a14;--fg:#e8efe6;--card:#1a241d;--line:#304035;--leaf:#6fc48a;--chili:#ff8a73}}
-body{margin:0 auto;max-width:1100px;padding:16px;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
-h1{color:var(--leaf);border-bottom:4px double var(--leaf);padding-bottom:8px;font-family:Georgia,serif}
-input,select,button{font:inherit;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--fg)}
-button{cursor:pointer;border-color:var(--leaf)}
-.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-.stat{flex:1 1 130px;background:var(--card);border-left:4px solid var(--leaf);padding:8px 12px}
-.stat b{display:block;font-size:22px}
-.scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;background:var(--card)}
-th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+:root{color-scheme:light dark;--bg:#f4f7f4;--fg:#142118;--card:#fff;--line:#dbe5dc;--leaf:#1f6b3a;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#101712;--fg:#e8efe6;--card:#19231c;--line:#2e3d33;--leaf:#79cf95;--on:#0d1a11}}
+body{margin:0 auto;max-width:1150px;padding:16px;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+h1{font-size:22px;color:var(--leaf)}
+input,select,button{font:inherit;padding:9px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+button{cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+nav button[aria-pressed=true],#refresh{background:var(--leaf);color:var(--on);font-weight:600}
+.stat{flex:1 1 140px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.stat b{display:block;font-size:26px}
+.scroll{overflow-x:auto;background:var(--card);border-radius:8px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:11px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 td:first-child,th:first-child{text-align:left}
+th{color:var(--leaf)}
+tfoot td{font-weight:700;border-top:2px solid var(--leaf)}
 a{color:var(--leaf)}
-#msg{color:var(--chili)}
-.chart{height:300px}
+.chart{height:280px}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <h1>Alangudi Aachi video tracker</h1>
 <div class="row">
   <input id="pass" type="password" placeholder="Passcode">
-  <button id="open">Open dashboard</button>
-  <button id="refresh">Fetch latest numbers</button>
+  <button id="open">Open</button>
+  <span id="msg" role="status"></span>
 </div>
-<p id="msg" role="status"></p>
+<nav class="row">
+  <button data-tab="today" aria-pressed="true">Today</button>
+  <button data-tab="yesterday">Yesterday</button>
+  <button data-tab="week">Last 7 days</button>
+  <button data-tab="all">Overall</button>
+  <button data-tab="add">Add video</button>
+</nav>
 
-<h2>Add a video</h2>
-<div class="row">
-  <input id="link" placeholder="Reel link">
-  <input id="username" placeholder="Vlogger username">
-  <input id="name" placeholder="Vlogger name">
-  <input id="amount" type="number" min="0" placeholder="Amount paid ₹">
-  <button id="add">Add and start tracking</button>
-</div>
+<section id="board">
+  <div class="row"><h2 id="title"></h2><button id="refresh">Refresh</button></div>
+  <div class="row" id="stats"></div>
+  <div class="scroll"><table id="table"></table></div>
+  <p id="note"></p>
+</section>
 
-<div class="row">
-  <select id="period" aria-label="Period">
-    <option value="today">Today so far</option><option value="yesterday">Yesterday</option>
-    <option value="7">Last 7 days</option><option value="30">Last 30 days</option>
-  </select>
-</div>
-<p id="range"></p>
-<div class="row" id="stats"></div>
-<div class="scroll"><table id="table"></table></div>
+<section id="growth" hidden>
+  <h2>Daily growth</h2>
+  <div class="row">
+    <select id="video" aria-label="Video"></select>
+    <select id="metric" aria-label="Number"><option>views</option><option>likes</option><option>comments</option><option>reposts</option><option>shares</option><option>saves</option></select>
+  </div>
+  <div class="chart"><canvas id="chart"></canvas></div>
+</section>
 
-<h2>Daily growth</h2>
-<div class="row">
-  <select id="video"></select>
-  <select id="metric">
-    <option>views</option><option>likes</option><option>comments</option>
-    <option>reposts</option><option>shares</option><option>saves</option>
-  </select>
-</div>
-<div class="chart"><canvas id="chart"></canvas></div>
-
-<h2>Enter shares and saves from a screenshot</h2>
-<div class="row">
-  <input id="shares" type="number" min="0" placeholder="Shares">
-  <input id="saves" type="number" min="0" placeholder="Saves">
-  <button id="manual">Save for selected video</button>
-</div>
+<section id="add" hidden>
+  <h2>Add a video</h2>
+  <div class="row">
+    <input id="link" placeholder="Reel link">
+    <input id="username" placeholder="Vlogger username">
+    <input id="amount" type="number" min="0" placeholder="Amount paid ₹">
+    <button id="save">Add and start tracking</button>
+  </div>
+  <h2>Enter shares and saves from a screenshot</h2>
+  <div class="row">
+    <select id="who" aria-label="Video"></select>
+    <input id="shares" type="number" min="0" placeholder="Shares">
+    <input id="saves" type="number" min="0" placeholder="Saves">
+    <button id="manual">Save numbers</button>
+  </div>
+</section>
 
 <script>
 const API = 'https://script.google.com/macros/s/AKfycbxfTGCF54bf2NHBB3x0ISwfYxEZOGMjXBEJfApsEomPoGYknsxRJKoPNL30t3oKncxA/exec';
 const $ = id => document.getElementById(id);
-let data, chart;
+const KEYS = ['views','likes','comments','reposts','shares','saves'];
+let data, chart, tab = 'today';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const num = n => n == null ? '–' : Math.round(n).toLocaleString('en-IN');
+const show = d => d ? d.split('-').reverse().join('/') : '–';
+const shift = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const hist = code => data.history.filter(h => h.code === code).sort((a, b) => a.date.localeCompare(b.date));
-const latest = (h, k) => { const r = [...h].reverse().find(x => x[k] !== ''); return r ? Number(r[k]) : null; };
 
 async function send(body) {
   $('msg').textContent = 'Working…';
@@ -86,48 +94,52 @@ async function send(body) {
     if (out.error) throw new Error(out.error);
     data = out;
     render();
-    $('msg').textContent = (data.lastRun ? 'Last fetch: ' + new Date(data.lastRun).toLocaleString('en-IN') : 'No fetch yet')
+    $('msg').textContent = (data.lastRun ? 'Last updated ' + new Date(data.lastRun).toLocaleString('en-IN') : 'Not fetched yet')
       + (data.collabError ? '. Collab data failed: ' + data.collabError : '');
     return true;
   } catch (e) { $('msg').textContent = e.message; return false; }
 }
 
+// Total for Overall, otherwise the increase inside the period
+function row(v, today) {
+  const end = tab === 'yesterday' ? shift(today, -1) : today;
+  const base = shift(tab === 'week' ? shift(today, -6) : end, -1);
+  const h = hist(v.code).filter(r => r.date <= end), o = { ...v };
+  const has = tab !== 'yesterday' || h.some(r => r.date === end);
+  KEYS.forEach(k => {
+    const f = h.filter(r => r[k] !== ''), to = f[f.length - 1];
+    if (tab === 'all') { o[k] = to ? +to[k] : null; return; }
+    const before = f.filter(r => r.date <= base).pop(), from = before || f[0];
+    o[k] = has && from && (before || from !== to) ? to[k] - from[k] : null;
+  });
+  o.partial = tab !== 'all' && !h.some(r => r.date <= base);
+  return o;
+}
+
 function render() {
-  const p = $('period').value;
+  if (!data) return;
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const shift = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-  const show = d => d.split('-').reverse().join('/');
-  const end = p === 'yesterday' ? shift(today, -1) : today;
-  const start = p === 'today' || p === 'yesterday' ? end : shift(today, 1 - p);
-  const base = shift(start, -1);
-  const keys = ['views','likes','comments','reposts','shares','saves'];
-  $('range').textContent = show(start) + ' 12 AM to ' + (p === 'yesterday' ? '12 AM next day' : 'last fetch on ' + show(today)) + '. * means partial: tracking began later.';
-  const list = data.videos.map(v => {
-    const h = hist(v.code).filter(r => r.date <= end), o = { ...v };
-    // yesterday needs its own closing row
-    const has = p !== 'yesterday' || h.some(r => r.date === end);
-    keys.forEach(k => {
-      const f = h.filter(r => r[k] !== '');
-      const before = f.filter(r => r.date <= base).pop();
-      const from = before || f[0], to = f[f.length - 1];
-      o[k] = has && from && (before || from !== to) ? to[k] - from[k] : null;
-    });
-    o.partial = !h.some(r => r.date <= base);
-    o.total = latest(h, 'views');
-    o.cpm = o.total && +v.amount ? v.amount / o.total * 1000 : null;
-    return o;
-  }).sort((a, b) => (b.posted || '').localeCompare(a.posted || ''));
-  const sum = k => list.some(v => v[k] != null) ? list.reduce((t, v) => t + (+v[k] || 0), 0) : null;
-  $('stats').innerHTML = [['New views', 'views'], ['New likes', 'likes'], ['New comments', 'comments'], ['New shares', 'shares'], ['New saves', 'saves'], ['Total views', 'total']]
-    .map(([l, k]) => `<div class="stat">${l}<b>${num(sum(k))}</b></div>`).join('');
-  $('table').innerHTML = '<tr><th>Vlogger</th><th>Posted on</th><th>Total views</th><th>New views</th><th>New likes</th><th>New comments</th><th>New reposts</th><th>New shares</th><th>New saves</th><th>₹ / 1,000</th><th>Status</th><th></th></tr>'
-    + list.map(v => `<tr><td><a href="https://www.instagram.com/reel/${esc(v.code)}/" target="_blank" rel="noopener">${esc(v.name || v.username)}</a>${v.partial ? ' *' : ''}</td><td>${v.posted ? show(v.posted) : '–'}</td>`
-    + ['total', ...keys].map(k => `<td>${num(v[k])}</td>`).join('')
-    + `<td>${v.cpm ? v.cpm.toFixed(2) : '–'}</td><td>${esc(v.status)}</td><td><button data-code="${esc(v.code)}">${v.active === 'yes' ? 'Pause' : 'Resume'}</button></td></tr>`).join('');
-  const chosen = $('video').value;
-  $('video').innerHTML = list.map(v => `<option value="${esc(v.code)}">${esc(v.name || v.username)} (${esc(v.code)})</option>`).join('');
-  if (list.some(v => v.code === chosen)) $('video').value = chosen;
-  draw();
+  const list = [...data.videos].sort((a, b) => (b.posted || '').localeCompare(a.posted || '')).map(v => row(v, today));
+  const options = list.map(v => `<option value="${esc(v.code)}">${esc(v.username)} (${show(v.posted)})</option>`).join('');
+  ['video', 'who'].forEach(id => { const old = $(id).value; $(id).innerHTML = options; if (list.some(v => v.code === old)) $(id).value = old; });
+  if (tab === 'add') return;
+
+  const all = tab === 'all';
+  const word = { today: "Today's", yesterday: "Yesterday's", week: '7 days', all: 'Total' }[tab];
+  $('title').textContent = { today: 'Today, ' + show(today), yesterday: 'Yesterday, ' + show(shift(today, -1)),
+    week: 'Last 7 days, ' + show(shift(today, -6)) + ' to ' + show(today), all: 'Overall' }[tab];
+  const sum = (k, l = list) => l.some(v => v[k] != null && v[k] !== '') ? l.reduce((t, v) => t + (+v[k] || 0), 0) : null;
+  const rate = (paid, views) => paid && views ? (paid / views * 1000).toFixed(2) : '–';
+  $('stats').innerHTML = KEYS.map(k => `<div class="stat">${word} ${k}<b>${num(sum(k))}</b></div>`).join('');
+  const heads = ['Vlogger username', 'Posted on', ...KEYS.map(k => word + ' ' + k), ...(all ? ['Paid ₹', '₹ / 1,000 views', 'Status', ''] : [])];
+  const body = list.map(v => `<tr><td><a href="https://www.instagram.com/reel/${esc(v.code)}/" target="_blank" rel="noopener">@${esc(v.username)}</a>${v.partial ? ' *' : ''}</td><td>${show(v.posted)}</td>`
+    + KEYS.map(k => `<td>${num(v[k])}</td>`).join('')
+    + (all ? `<td>${num(+v.amount)}</td><td>${rate(v.amount, v.views)}</td><td>${esc(v.status)}</td><td><button data-do="toggle" data-code="${esc(v.code)}">${v.active === 'yes' ? 'Pause' : 'Resume'}</button> <button data-do="remove" data-code="${esc(v.code)}">Remove</button></td>` : '') + '</tr>').join('');
+  const foot = '<td>All videos</td><td></td>' + KEYS.map(k => `<td>${num(sum(k))}</td>`).join('')
+    + (all ? `<td>${num(sum('amount'))}</td><td>${rate(sum('amount'), sum('views'))}</td><td></td><td></td>` : '');
+  $('table').innerHTML = `<thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody><tfoot><tr>${foot}</tr></tfoot>`;
+  $('note').textContent = list.some(v => v.partial) ? '* Partial or blank: there is no earlier midnight record for this video yet.' : '';
+  if (all) draw();
 }
 
 function draw() {
@@ -135,23 +147,33 @@ function draw() {
   const h = hist($('video').value), k = $('metric').value;
   if (chart) chart.destroy();
   chart = new Chart($('chart'), { type: 'line',
-    data: { labels: h.map(r => r.date), datasets: [{ label: k, borderColor: '#2f8f52',
-      spanGaps: true, data: h.map(r => r[k] === '' ? null : +r[k]) }] },
+    data: { labels: h.map(r => show(r.date)), datasets: [{ label: k, borderColor: '#2f8f52', spanGaps: true, data: h.map(r => r[k] === '' ? null : +r[k]) }] },
     options: { maintainAspectRatio: false } });
 }
 
-$('period').onchange = () => data && render();
+document.querySelector('nav').onclick = e => {
+  if (!e.target.dataset.tab) return;
+  tab = e.target.dataset.tab;
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b === e.target));
+  $('board').hidden = tab === 'add';
+  $('add').hidden = tab !== 'add';
+  $('growth').hidden = tab !== 'all';
+  $('refresh').hidden = tab !== 'today';
+  render();
+};
+$('title').textContent = 'Today';
 $('open').onclick = () => send({ action: 'list' });
 $('refresh').onclick = () => send({ action: 'refresh' });
 $('video').onchange = $('metric').onchange = draw;
-$('table').onclick = e => e.target.dataset.code && send({ action: 'toggle', code: e.target.dataset.code });
-$('add').onclick = async () => {
-  const ids = ['link','username','name','amount'];
-  if (await send({ action: 'add', ...Object.fromEntries(ids.map(i => [i, $(i).value])) }))
-    ids.forEach(i => $(i).value = '');
+$('table').onclick = e => {
+  const { do: action, code } = e.target.dataset;
+  if (action && (action !== 'remove' || confirm('Remove this video from tracking?'))) send({ action, code });
 };
-$('manual').onclick = () => $('video').value &&
-  send({ action: 'manual', code: $('video').value, shares: $('shares').value, saves: $('saves').value });
+$('save').onclick = async () => {
+  const ids = ['link', 'username', 'amount'];
+  if (await send({ action: 'add', ...Object.fromEntries(ids.map(i => [i, $(i).value])) })) ids.forEach(i => $(i).value = '');
+};
+$('manual').onclick = () => $('who').value && send({ action: 'manual', code: $('who').value, shares: $('shares').value, saves: $('saves').value });
 </script>
 </body>
 </html>
