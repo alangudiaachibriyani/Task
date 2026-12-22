@@ -30,23 +30,26 @@ a{color:var(--leaf)}
 <body>
 <h1>Alangudi Aachi video tracker</h1>
 <div class="row">
-  <input id="pass" type="password" placeholder="Passcode">
-  <button id="open">Open</button>
+  <span id="login" class="row" style="margin:0"><input id="pass" type="password" placeholder="Passcode (asked once on this device)"><button id="open">Open</button></span>
+  <button id="logout" hidden>Forget passcode</button>
   <span id="msg" role="status"></span>
 </div>
 <nav class="row">
   <button data-tab="today" aria-pressed="true">Today</button>
   <button data-tab="yesterday">Yesterday</button>
   <button data-tab="week">Last 7 days</button>
+  <button data-tab="custom">Custom dates</button>
   <button data-tab="all">Overall</button>
   <button data-tab="add">Add video</button>
 </nav>
 
 <section id="board">
   <div class="row"><h2 id="title"></h2><button id="refresh">Refresh</button></div>
+  <div class="row" id="dates" hidden>From <input id="from" type="date"> To <input id="to" type="date"></div>
   <div class="row" id="stats"></div>
   <div class="scroll"><table id="table"></table></div>
   <p id="note"></p>
+  <div id="days" hidden><h2>Day by day</h2><div class="scroll"><table id="daytable"></table></div></div>
 </section>
 
 <section id="growth" hidden>
@@ -89,28 +92,32 @@ const hist = code => data.history.filter(h => h.code === code).sort((a, b) => a.
 async function send(body) {
   $('msg').textContent = 'Working…';
   try {
-    const r = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, pass: $('pass').value }) });
+    const pass = $('pass').value || localStorage.getItem('aabpass') || '';
+    const r = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, pass }) });
     const out = await r.json();
     if (out.error) throw new Error(out.error);
     data = out;
+    localStorage.setItem('aabpass', pass);
+    $('login').hidden = true; $('logout').hidden = false;
     render();
     $('msg').textContent = (data.lastRun ? 'Last updated ' + new Date(data.lastRun).toLocaleString('en-IN') : 'Not fetched yet')
       + (data.collabError ? '. Collab data failed: ' + data.collabError : '');
     return true;
-  } catch (e) { $('msg').textContent = e.message; return false; }
+  } catch (e) {
+    if (e.message === 'Wrong passcode') { localStorage.removeItem('aabpass'); $('login').hidden = false; $('logout').hidden = true; }
+    $('msg').textContent = e.message; return false;
+  }
 }
 
-// Total for Overall, otherwise the increase inside the period
-function row(v, today) {
-  const end = tab === 'yesterday' ? shift(today, -1) : today;
-  const base = shift(tab === 'week' ? shift(today, -6) : end, -1);
-  const h = hist(v.code).filter(r => r.date <= end), o = { ...v };
-  const has = tab !== 'yesterday' || h.some(r => r.date === end);
+// Increase between two dates (inclusive), measured from the previous midnight record
+function delta(v, from, to, today) {
+  const base = shift(from, -1), h = hist(v.code).filter(r => r.date <= to), o = { ...v };
+  const has = to === today || h.some(r => r.date === to);
   KEYS.forEach(k => {
-    const f = h.filter(r => r[k] !== ''), to = f[f.length - 1];
-    if (tab === 'all') { o[k] = to ? +to[k] : null; return; }
-    const before = f.filter(r => r.date <= base).pop(), from = before || f[0];
-    o[k] = has && from && (before || from !== to) ? to[k] - from[k] : null;
+    const f = h.filter(r => r[k] !== ''), last = f[f.length - 1];
+    if (tab === 'all') { o[k] = last ? +last[k] : null; return; }
+    const before = f.filter(r => r.date <= base).pop(), first = before || f[0];
+    o[k] = has && first && (before || first !== last) ? last[k] - first[k] : null;
   });
   o.partial = tab !== 'all' && !h.some(r => r.date <= base);
   return o;
@@ -119,15 +126,22 @@ function row(v, today) {
 function render() {
   if (!data) return;
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const list = [...data.videos].sort((a, b) => (b.posted || '').localeCompare(a.posted || '')).map(v => row(v, today));
-  const options = list.map(v => `<option value="${esc(v.code)}">${esc(v.username)} (${show(v.posted)})</option>`).join('');
-  ['video', 'who'].forEach(id => { const old = $(id).value; $(id).innerHTML = options; if (list.some(v => v.code === old)) $(id).value = old; });
+  if (!$('from').value) { $('from').value = shift(today, -6); $('to').value = today; }
+  let from = today, to = today;
+  if (tab === 'yesterday') from = to = shift(today, -1);
+  if (tab === 'week') from = shift(today, -6);
+  if (tab === 'custom') { from = $('from').value; to = $('to').value; }
+  const sorted = [...data.videos].sort((a, b) => (b.posted || '').localeCompare(a.posted || ''));
+  const options = sorted.map(v => `<option value="${esc(v.code)}">@${esc(v.username)} (${show(v.posted)})</option>`).join('');
+  ['video', 'who'].forEach(id => { const old = $(id).value; $(id).innerHTML = options; if (sorted.some(v => v.code === old)) $(id).value = old; });
   if (tab === 'add') return;
+  if (from > to) { $('msg').textContent = 'The From date must come before the To date'; return; }
 
+  const list = sorted.map(v => delta(v, from, to, today));
   const all = tab === 'all';
-  const word = { today: "Today's", yesterday: "Yesterday's", week: '7 days', all: 'Total' }[tab];
-  $('title').textContent = { today: 'Today, ' + show(today), yesterday: 'Yesterday, ' + show(shift(today, -1)),
-    week: 'Last 7 days, ' + show(shift(today, -6)) + ' to ' + show(today), all: 'Overall' }[tab];
+  const word = { today: "Today's", yesterday: "Yesterday's", week: '7 days', custom: 'Selected', all: 'Total' }[tab];
+  $('title').textContent = { today: 'Today, ' + show(today), yesterday: 'Yesterday, ' + show(from),
+    week: 'Last 7 days, ' + show(from) + ' to ' + show(to), custom: 'Custom dates', all: 'Overall' }[tab];
   const sum = (k, l = list) => l.some(v => v[k] != null && v[k] !== '') ? l.reduce((t, v) => t + (+v[k] || 0), 0) : null;
   const rate = (paid, views) => paid && views ? (paid / views * 1000).toFixed(2) : '–';
   $('stats').innerHTML = KEYS.map(k => `<div class="stat">${word} ${k}<b>${num(sum(k))}</b></div>`).join('');
@@ -137,8 +151,19 @@ function render() {
     + (all ? `<td>${num(+v.amount)}</td><td>${rate(v.amount, v.views)}</td><td>${esc(v.status)}</td><td><button data-do="toggle" data-code="${esc(v.code)}">${v.active === 'yes' ? 'Pause' : 'Resume'}</button> <button data-do="remove" data-code="${esc(v.code)}">Remove</button></td>` : '') + '</tr>').join('');
   const foot = '<td>All videos</td><td></td>' + KEYS.map(k => `<td>${num(sum(k))}</td>`).join('')
     + (all ? `<td>${num(sum('amount'))}</td><td>${rate(sum('amount'), sum('views'))}</td><td></td><td></td>` : '');
-  $('table').innerHTML = `<thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody><tfoot><tr>${foot}</tr></tfoot>`;
-  $('note').textContent = list.some(v => v.partial) ? '* Partial or blank: there is no earlier midnight record for this video yet.' : '';
+  $('table').innerHTML = `<thead><tr>${heads.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${body}</tbody><tfoot><tr>${foot}</tr></tfoot>`;
+  const missing = tab === 'yesterday' || tab === 'custom' ? 'There is no midnight record before ' + show(from) + ' for some videos, so their change cannot be worked out.' : 'No earlier midnight record for this video yet.';
+  $('note').textContent = list.some(v => v.partial) ? '* ' + missing : '';
+
+  $('days').hidden = tab !== 'custom';
+  if (tab === 'custom') {
+    const rows = [];
+    for (let d = to, n = 0; d >= from && n < 93; d = shift(d, -1), n++) {
+      const day = sorted.map(v => delta(v, d, d, today));
+      rows.push(`<tr><td>${show(d)}</td>${KEYS.map(k => `<td>${num(sum(k, day))}</td>`).join('')}</tr>`);
+    }
+    $('daytable').innerHTML = `<thead><tr><th>Date</th>${KEYS.map(k => `<th>${k}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>`;
+  }
   if (all) draw();
 }
 
@@ -156,12 +181,16 @@ document.querySelector('nav').onclick = e => {
   tab = e.target.dataset.tab;
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b === e.target));
   $('board').hidden = tab === 'add';
+  $('dates').hidden = tab !== 'custom';
   $('add').hidden = tab !== 'add';
   $('growth').hidden = tab !== 'all';
   $('refresh').hidden = tab !== 'today';
   render();
 };
 $('title').textContent = 'Today';
+$('from').onchange = $('to').onchange = () => render();
+$('logout').onclick = () => { localStorage.removeItem('aabpass'); location.reload(); };
+if (localStorage.getItem('aabpass')) send({ action: 'list' });
 $('open').onclick = () => send({ action: 'list' });
 $('refresh').onclick = () => send({ action: 'refresh' });
 $('video').onchange = $('metric').onchange = draw;
