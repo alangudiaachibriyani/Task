@@ -100,8 +100,10 @@ async function send(body) {
     localStorage.setItem('aabpass', pass);
     $('login').hidden = true; $('logout').hidden = false;
     render();
-    $('msg').textContent = (data.lastRun ? 'Last updated ' + new Date(data.lastRun).toLocaleString('en-IN') : 'Not fetched yet')
+    $('msg').textContent = (data.lastOk ? 'Last successful update ' + new Date(data.lastOk).toLocaleString('en-IN') : 'No successful update yet')
+      + (data.lastError ? '. PROBLEM: ' + data.lastError : '')
       + (data.collabError ? '. Collab data failed: ' + data.collabError : '');
+    $('msg').style.color = data.lastError || data.collabError ? '#c0392b' : '';
     return true;
   } catch (e) {
     if (e.message === 'Wrong passcode') { localStorage.removeItem('aabpass'); $('login').hidden = false; $('logout').hidden = true; }
