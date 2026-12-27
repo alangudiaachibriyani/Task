@@ -100,7 +100,20 @@
     return Promise.all([A.call('getTasks'), A.call('getScores'), users ? Promise.resolve(users) : A.call('getUsers')]).then(function (r) {
       tasks = r[0]; scores = r[1]; users = r[2];
       q('#btnNew').disabled = false;
+      var want = (location.hash || '').replace('#', '');
+      if (want) {                                   // opened from an email link
+        var t = ctx.find(want);
+        if (t) {
+          state = (t.Status === 'Completed' || t.Status === 'Cancelled') ? 'closed' : 'open';
+          if (user.role !== 'admin' && t.Owner !== user.name) scope = 'by';
+        }
+      }
       renderAll();
+      if (want) {
+        history.replaceState(null, '', location.pathname + location.search);   // do it once only
+        var el = q('.ticket[data-id="' + want + '"]');
+        if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); }
+      }
     }).catch(function (e) {
       if (/wrong name or pin/i.test(e.message)) { A.logout(); return; }
       q('#list').innerHTML = '<div class="empty"><b>Could not load tasks.</b><br>' + esc(e.message) + '<br><br><button class="btn" id="retry">Try again</button></div>';

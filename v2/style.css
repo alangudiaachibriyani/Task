@@ -199,3 +199,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .container { padding: 16px 12px 50px; }
 }
 @media print { .topbar, .actions, .toolbar, .head-actions, #toasts { display: none !important; } body { background: #fff; } }
+
+.ticket.flash{animation:flash 2.4s ease-out 1}
+@keyframes flash{0%,40%{box-shadow:0 0 0 4px rgba(242,194,0,.85)}100%{box-shadow:none}}

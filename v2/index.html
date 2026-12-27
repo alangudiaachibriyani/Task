@@ -32,7 +32,8 @@
 (function () {
   var A = window.AAB;
   A.configWarning();
-  if (A.loadSession() && A.loadSession().pin) { location.replace('tasks.html'); return; }
+  function nextUrl() { var h = ''; try { h = sessionStorage.getItem('aab2027_next') || ''; sessionStorage.removeItem('aab2027_next'); } catch (_) {} return 'tasks.html' + h; }
+  if (A.loadSession() && A.loadSession().pin) { location.replace(nextUrl()); return; }
 
   var who = A.q('#who'), pin = A.q('#pin'), err = A.q('#err'), go = A.q('#go');
   function showErr(m) { err.textContent = m; err.style.display = m ? 'block' : 'none'; }
@@ -58,7 +59,7 @@
     A.busy(go, function () {
       return A.call('login', { name: who.value, pin: pin.value.trim() }).then(function (u) {
         A.saveSession({ name: u.name, pin: pin.value.trim(), role: u.role });
-        location.href = 'tasks.html';
+        location.href = nextUrl();
       }).catch(function (ex) { showErr(ex.message); pin.value = ''; pin.focus(); });
     });
   });

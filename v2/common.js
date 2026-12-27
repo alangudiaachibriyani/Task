@@ -53,7 +53,7 @@
   function logout() { sessionStorage.removeItem(KEY); location.href = 'index.html'; }
   function requireLogin() {
     const s = loadSession();
-    if (!s || !s.name || !s.pin) { location.href = 'index.html'; return null; }
+    if (!s || !s.name || !s.pin) { try { sessionStorage.setItem('aab2027_next', location.hash || ''); } catch (_) {} location.href = 'index.html'; return null; }
     return s;
   }
 
