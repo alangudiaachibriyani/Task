@@ -69,7 +69,7 @@
     return '<div class="final ' + cls + '"><span class="big">' + (s == null ? '\u2013' : s < 0 ? '\u2212' + Math.abs(s) : s) + '</span><div><b>Score</b><small>' + esc(when) + '</small></div></div>';
   }
 
-  function banners(t, me) {
+  function banners(t, me, admin) {
     const out = [], own = t.Owner === me;
     function b(cls, html) { out.push('<div class="banner ' + cls + '">' + html + '</div>'); }
     if (!isClosed(t)) {
@@ -77,9 +77,10 @@
         b('bad', own ? '<b>\u221210 applied.</b> This task is beyond the 50% limit and is waiting for the admin to reassign it.'
                      : '<b>\u221210 applied to ' + esc(t.Owner) + '.</b> Waiting for the admin to reassign this task.');
       } else if (t.Pending_Request === 'Hold' || t.Pending_Request === 'Cancel') {
-        b('warn', 'A <b>' + esc(t.Pending_Request.toLowerCase()) + '</b> request is waiting for admin approval.');
+        b('warn', admin ? '<b>' + esc(t.Owner) + '</b> has requested to <b>' + (t.Pending_Request === 'Hold' ? 'put this task on hold' : 'cancel this task') + '</b>. Open Activity &amp; comments to read the reason, then approve or reject.'
+                        : 'A <b>' + esc(t.Pending_Request.toLowerCase()) + '</b> request is waiting for admin approval.');
       }
-      if (t.Status === 'Hold') b('hold', 'On hold. The admin will set a new due date when the task resumes.');
+      if (t.Status === 'Hold') b('hold', admin ? 'On hold. Use Resume to set a new due date and restart the clock.' : 'On hold. The admin will set a new due date when the task resumes.');
       if (t.Accept_Status === 'Pending') {
         b('', own ? 'Please accept the due date, or change it once with a reason. If you do nothing it is accepted automatically at <b>' + esc(A.fmtStamp(t.Accept_Deadline)) + '</b>.'
                   : 'Waiting for ' + esc(t.Owner) + ' to accept the due date. It is accepted automatically at ' + esc(A.fmtStamp(t.Accept_Deadline)) + '.');
@@ -89,8 +90,20 @@
     return out.join('');
   }
 
-  function actions(t, me) {
+  function actions(t, me, admin) {
     const own = t.Owner === me, btns = [];
+    if (admin && !isClosed(t)) {
+      if (t.Pending_Request === 'Hold' || t.Pending_Request === 'Cancel') {
+        btns.push('<button class="btn green sm" data-act="approve">Approve ' + t.Pending_Request.toLowerCase() + '</button>');
+        btns.push('<button class="btn red sm" data-act="reject">Reject</button>');
+      } else if (t.Pending_Request === 'Reassign') {
+        btns.push('<button class="btn sm" data-act="reassign">Reassign task</button>');
+      } else if (t.Status === 'Hold') {
+        btns.push('<button class="btn green sm" data-act="resume">Resume with new date</button>');
+      } else {
+        btns.push('<button class="btn ghost sm" data-act="admindue">Change due date</button>');
+      }
+    }
     if (!isClosed(t) && own && t.Pending_Request === 'None' && t.Status !== 'Hold') {
       if (t.Accept_Status === 'Pending') {
         btns.push('<button class="btn green sm" data-act="accept">Accept due date</button>');
@@ -119,7 +132,7 @@
       '<div class="due"><small>Due date</small><b>' + esc(A.fmtDate(dueOf(t))) + '</b>' + (di ? '<span class="pill ' + di.cls + '">' + di.text + '</span>' : '') + '</div></div>' +
       '<div class="meta"><span>Owner <b>' + esc(t.Owner) + '</b></span><span>Assigned by <b>' + esc(t.Created_By) + '</b></span>' +
       '<span>Created ' + esc(A.fmtStamp(t.Created_At)) + '</span><span>Counted days <b>' + esc(t.Counted_Days) + '</b></span></div>' +
-      banners(t, user.name) + scoreBlock(t) + resultBlock(t) + actions(t, user.name) + '</article>';
+      banners(t, user.name, user.role === 'admin') + scoreBlock(t) + resultBlock(t) + actions(t, user.name, user.role === 'admin') + '</article>';
   }
 
   // ---------- activity log ----------
@@ -181,6 +194,7 @@
       '<p class="form-err" id="mErr"></p>',
       '<button class="btn ghost" data-close>Back</button><button class="btn" id="mGo">Save new date</button>');
     const dEl = q('#mDate', m.el), prev = q('#mPrev', m.el), err = q('#mErr', m.el);
+    m.el.addEventListener('input', function () { err.style.display = 'none'; });
     function upd() {
       if (!dEl.value) { prev.innerHTML = ''; return; }
       const c = A.countedDays(created, dEl.value, 2), w = A.scoreWindow(dEl.value, c);
@@ -228,6 +242,78 @@
     });
   }
 
+
+  // ---------- admin dialogs ----------
+  function roundUpEven(n) { return Math.max(Math.ceil(n / 2) * 2, 2); }
+  function previewHtml(due, c) {
+    const w = A.scoreWindow(due, c);
+    return 'Counted days <b>' + c + '</b>. Score 100 by <b>' + A.fmtShort(w.s100) + '</b>, 50 by <b>' + A.fmtShort(w.s50) + '</b>' +
+      (w.s0 !== w.s50 ? ', 0 by <b>' + A.fmtShort(w.s0) + '</b>' : '') + '. After that \u221210 and the task is reassigned.';
+  }
+
+  function decideDialog(t, ctx, approve) {
+    const what = t.Pending_Request.toLowerCase();
+    const m = A.modal(approve ? 'Approve ' + what : 'Reject ' + what + ' request',
+      '<p class="note">' + (approve
+        ? (t.Pending_Request === 'Hold' ? 'The task goes on hold and its clock pauses. You will set a new due date when it resumes.' : 'The task is cancelled. A cancelled task has no score.')
+        : 'The request is declined and ' + esc(t.Owner) + ' continues with the task as before.') + '</p>' +
+      '<div class="field"><label>Comment <span class="opt">(optional)</span></label><textarea id="mNote" maxlength="500"></textarea></div>',
+      '<button class="btn ghost" data-close>Back</button><button class="btn ' + (approve ? 'green' : 'red') + '" id="mGo">' + (approve ? 'Approve' : 'Reject') + '</button>');
+    q('#mGo', m.el).addEventListener('click', function (e) {
+      send(e.currentTarget, m, ctx, 'decideRequest', { task_id: t.Task_ID, approve: approve ? 'true' : 'false', comment: q('#mNote', m.el).value.trim() }, approve ? 'Request approved' : 'Request rejected');
+    });
+  }
+
+  // shared date dialog: resume (new date) and admin change due
+  function adminDateDialog(t, ctx, mode) {
+    const today = A.todayStr(), resume = mode === 'resume';
+    const m = A.modal(resume ? 'Resume the task' : 'Change the due date',
+      '<p class="note">' + (resume ? 'Choose the new due date. The score dates follow it.' : 'As admin you can move the due date. The counted days move by the same number of days, so the score windows stay fair.') + '</p>' +
+      '<div class="field"><label>New due date</label><input type="date" id="mDate" min="' + today + '" value="' + (dueOf(t) < today ? today : dueOf(t)) + '"></div>' +
+      '<div class="preview" id="mPrev"></div>' +
+      '<div class="field"><label>' + (resume ? 'Comment' : 'Reason') + (resume ? ' <span class="opt">(optional)</span>' : '') + '</label><textarea id="mReason" maxlength="500"></textarea></div><p class="form-err" id="mErr"></p>',
+      '<button class="btn ghost" data-close>Back</button><button class="btn" id="mGo">' + (resume ? 'Resume task' : 'Save new date') + '</button>');
+    const dEl = q('#mDate', m.el), prev = q('#mPrev', m.el), err = q('#mErr', m.el);
+    m.el.addEventListener('input', function () { err.style.display = 'none'; });
+    function cFor(d) { return roundUpEven(Number(t.Counted_Days) + A.dayDiff(dueOf(t), d)); }
+    function upd() { prev.innerHTML = dEl.value ? previewHtml(dEl.value, cFor(dEl.value)) : ''; }
+    dEl.addEventListener('input', upd); upd();
+    q('#mGo', m.el).addEventListener('click', function (e) {
+      const reason = q('#mReason', m.el).value.trim();
+      err.style.display = 'block';
+      if (!dEl.value || dEl.value < today) { err.textContent = 'Choose a date from today onwards.'; return; }
+      if (!resume && dEl.value === dueOf(t)) { err.textContent = 'That is the same as the current due date.'; return; }
+      if (!resume && !reason) { err.textContent = 'Please give a reason.'; return; }
+      err.style.display = 'none';
+      if (resume) send(e.currentTarget, m, ctx, 'resumeTask', { task_id: t.Task_ID, new_due: dEl.value, comment: reason }, 'Task resumed');
+      else send(e.currentTarget, m, ctx, 'adminChangeDue', { task_id: t.Task_ID, new_due: dEl.value, reason: reason }, 'Due date changed');
+    });
+  }
+
+  function reassignDialog(t, ctx) {
+    const today = A.todayStr(), staff = ((ctx.users && ctx.users.staff) || []).filter(function (n) { return n !== t.Owner; });
+    const opts = '<option value="">Select the new owner</option>' + staff.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
+    const m = A.modal('Reassign the task',
+      '<p class="note">\u221210 is already recorded for ' + esc(t.Owner) + '. The task must go to a <b>different</b> person. The new owner\u2019s counted days start from today and the due date is fixed.</p>' +
+      '<div class="field"><label>New owner</label><select id="mOwner">' + opts + '</select></div>' +
+      '<div class="field"><label>New due date</label><input type="date" id="mDate" min="' + today + '"></div>' +
+      '<div class="preview" id="mPrev"></div>' +
+      '<div class="field"><label>Comment <span class="opt">(optional)</span></label><textarea id="mNote" maxlength="500"></textarea></div><p class="form-err" id="mErr"></p>',
+      '<button class="btn ghost" data-close>Back</button><button class="btn" id="mGo">Reassign</button>');
+    const dEl = q('#mDate', m.el), prev = q('#mPrev', m.el), err = q('#mErr', m.el);
+    m.el.addEventListener('input', function () { err.style.display = 'none'; });
+    function upd() { prev.innerHTML = dEl.value ? previewHtml(dEl.value, A.countedDays(today, dEl.value, 2)) : ''; }
+    dEl.addEventListener('input', upd);
+    q('#mGo', m.el).addEventListener('click', function (e) {
+      const owner = q('#mOwner', m.el).value;
+      err.style.display = 'block';
+      if (!owner) { err.textContent = 'Choose the new owner.'; return; }
+      if (!dEl.value || dEl.value < today) { err.textContent = 'Choose a due date from today onwards.'; return; }
+      err.style.display = 'none';
+      send(e.currentTarget, m, ctx, 'reassignTask', { task_id: t.Task_ID, new_owner: owner, new_due: dEl.value, comment: q('#mNote', m.el).value.trim() }, 'Task reassigned to ' + owner);
+    });
+  }
+
   function startWork(t, ctx, btn) {
     A.busy(btn, function () {
       return A.call('setStatus', { task_id: t.Task_ID, status: 'Work in progress' }).then(function () { A.toast('Marked as work in progress'); return ctx.reload(); });
@@ -248,6 +334,11 @@
       else if (act === 'hold') reasonDialog(t, ctx, 'hold');
       else if (act === 'cancel') reasonDialog(t, ctx, 'cancel');
       else if (act === 'start') startWork(t, ctx, btn);
+      else if (act === 'approve') decideDialog(t, ctx, true);
+      else if (act === 'reject') decideDialog(t, ctx, false);
+      else if (act === 'resume') adminDateDialog(t, ctx, 'resume');
+      else if (act === 'admindue') adminDateDialog(t, ctx, 'admindue');
+      else if (act === 'reassign') reassignDialog(t, ctx);
       else if (act === 'activity') {
         const old = q('.activity', card);
         if (old) { old.remove(); return; }
