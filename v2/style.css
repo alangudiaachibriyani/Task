@@ -202,3 +202,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .ticket.flash{animation:flash 2.4s ease-out 1}
 @keyframes flash{0%,40%{box-shadow:0 0 0 4px rgba(242,194,0,.85)}100%{box-shadow:none}}
+
+/* ---- scores page ---- */
+.tbl-wrap { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); padding: 12px 14px; border-bottom: 1px solid var(--line, #e9e5ee); white-space: nowrap; }
+.tbl td { padding: 12px 14px; border-bottom: 1px solid #f0edf3; vertical-align: top; }
+.tbl .num { text-align: right; white-space: nowrap; }
+.tbl tr.click { cursor: pointer; } .tbl tr.click:hover td { background: #faf8fc; }
+.tbl .chev { margin-left: 8px; color: var(--muted); }
+.tbl .drow > td { background: #faf8fc; padding: 4px 14px 14px; }
+.tbl .sub { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; border-radius: 8px; }
+.tbl .sub th { padding: 8px 10px; } .tbl .sub td { padding: 8px 10px; border-bottom: 1px solid #f0edf3; }
+.tbl .sub a { color: var(--indigo); font-weight: 650; text-decoration: none; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+.tbl .neg { color: var(--red); } .tbl .pos { color: var(--green); }
+.foot-note { color: var(--muted); font-size: 12.5px; margin: 14px 2px 0; line-height: 1.5; }

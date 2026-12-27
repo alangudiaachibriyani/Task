@@ -138,7 +138,7 @@
   // ---------- top bar ----------
   function renderTopbar(active) {
     const s = session || loadSession() || {};
-    const links = [['tasks.html', 'Tasks', 'tasks']];
+    const links = [['tasks.html', 'Tasks', 'tasks'], ['scores.html', 'Scores', 'scores']];
     const nav = links.map(function (l) { return '<a href="' + l[0] + '" class="' + (active === l[2] ? 'on' : '') + '">' + l[1] + '</a>'; }).join('');
     const bar = document.createElement('header');
     bar.className = 'topbar';

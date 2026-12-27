@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scores | Team Tasks 2027</title>
+<link rel="icon" href="logo-small.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="container">
+  <div class="page-head">
+    <div><h1 id="title">Scores</h1><p id="sub"></p></div>
+    <div class="head-actions"><button class="btn ghost" id="btnRefresh">Refresh</button></div>
+  </div>
+  <section class="stats" id="stats"></section>
+  <div class="toolbar"><div class="pills" id="period"></div></div>
+  <section id="board"><div class="empty">Loading scores...</div></section>
+  <p class="foot-note" id="note"></p>
+</main>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  var A = window.AAB, q = A.q, esc = A.esc;
+  A.configWarning();
+  var user = A.requireLogin();
+  if (!user) return;
+  A.renderTopbar('scores');
+
+  var admin = user.role === 'admin';
+  var rows = [], users = null, period = 'year', open = {};
+  var WT = { Extreme: 4, High: 3, Medium: 2, Low: 1 };
+
+  q('#title').textContent = admin ? 'Team scores' : 'My scores';
+  q('#sub').textContent = admin ? 'Points earned from the score ledger, one line per scored task.' : 'Every point you have earned or lost, with the reason.';
+  q('#note').innerHTML = '<b>Discipline %</b> is the average points per scored task (100 is a perfect on-time record). ' +
+    '<b>Performance %</b> is the same, but harder tasks count more: Extreme \u00d74, High \u00d73, Medium \u00d72, Low \u00d71. ' +
+    'Both are a preview for the year-end dashboards. Weightage never changes the points themselves.';
+
+  function stamp(r) { return String(r.Timestamp || '').slice(0, 10); }
+  function inPeriod(r) {
+    var d = stamp(r), t = A.todayStr();
+    if (period === 'month') return d.slice(0, 7) === t.slice(0, 7);
+    if (period === 'year') return d.slice(0, 4) === t.slice(0, 4);
+    return true;
+  }
+  function pct(n) { return (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, '') + '%'; }
+
+  function summarise(list) {
+    var s = { pts: 0, n: list.length, on: 0, late: 0, pen: 0, wNum: 0, wDen: 0 };
+    list.forEach(function (r) {
+      var p = Number(r.Points) || 0, w = WT[r.Weightage] || 2;
+      s.pts += p; s.wNum += p * w; s.wDen += 100 * w;
+      if (p >= 100) s.on++; else if (p < 0) s.pen++; else s.late++;
+    });
+    s.disc = s.n ? s.pts / s.n : null;
+    s.perf = s.wDen ? s.wNum / s.wDen * 100 : null;
+    return s;
+  }
+
+  function render() {
+    var all = rows.filter(inPeriod);
+    var names = {};
+    all.forEach(function (r) { names[r.Owner] = 1; });
+    if (admin && users) users.staff.forEach(function (n) { names[n] = 1; });
+    if (!admin) names[user.name] = 1;
+
+    var people = Object.keys(names).map(function (n) {
+      var mine = all.filter(function (r) { return r.Owner === n; });
+      return { name: n, list: mine, s: summarise(mine) };
+    }).sort(function (a, b) { return b.s.pts - a.s.pts || a.name.localeCompare(b.name); });
+
+    var tot = summarise(all);
+    var tiles = [
+      ['', tot.pts, admin ? 'Team points' : 'My points'],
+      ['', tot.n, 'Tasks scored'],
+      ['good', tot.n ? pct(tot.on / tot.n * 100) : '\u2013', 'Finished on time'],
+      [tot.pen ? 'bad' : '', tot.pen, '\u221210 penalties']
+    ];
+    q('#stats').innerHTML = tiles.map(function (t) { return '<div class="stat ' + t[0] + '"><b>' + t[1] + '</b><span>' + t[2] + '</span></div>'; }).join('');
+    q('#period').innerHTML = [['month', 'This month'], ['year', 'This year'], ['all', 'All time']].map(function (p) {
+      return '<button data-p="' + p[0] + '" class="' + (period === p[0] ? 'on' : '') + '">' + p[1] + '</button>'; }).join('');
+
+    if (!people.length) { q('#board').innerHTML = '<div class="empty">No scores yet for this period.</div>'; return; }
+    var head = '<tr><th>#</th><th>Name</th><th class="num">Points</th><th class="num">Scored</th><th class="num">On time</th><th class="num">Late</th><th class="num">\u221210</th><th class="num">Discipline</th><th class="num">Performance</th></tr>';
+    var body = people.map(function (p, i) {
+      var s = p.s, isOpen = !admin || open[p.name];
+      var main = '<tr class="prow' + (admin ? ' click' : '') + '" data-name="' + esc(p.name) + '"><td>' + (i + 1) + '</td><td><b>' + esc(p.name) + '</b>' + (admin ? '<span class="chev">' + (isOpen ? '\u25be' : '\u25b8') + '</span>' : '') + '</td>' +
+        '<td class="num"><b class="' + (s.pts < 0 ? 'neg' : '') + '">' + s.pts + '</b></td><td class="num">' + s.n + '</td><td class="num">' + s.on + '</td><td class="num">' + s.late + '</td>' +
+        '<td class="num">' + (s.pen ? '<span class="neg">' + s.pen + '</span>' : 0) + '</td>' +
+        '<td class="num">' + (s.disc == null ? '\u2013' : pct(s.disc)) + '</td><td class="num">' + (s.perf == null ? '\u2013' : pct(s.perf)) + '</td></tr>';
+      var detail = '';
+      if (isOpen) {
+        var lines = p.list.slice().sort(function (a, b) { return String(b.Timestamp).localeCompare(String(a.Timestamp)); }).map(function (r) {
+          var pt = Number(r.Points) || 0;
+          return '<tr><td>' + esc(A.fmtShort(stamp(r))) + '</td><td><a href="tasks.html#' + esc(r.Task_ID) + '">' + esc(r.Task_ID) + '</a></td><td>' + esc(r.Reason || '') + (r.Override_Reason ? ' <em>(' + esc(r.Override_Reason) + ')</em>' : '') + '</td>' +
+            '<td>' + esc(r.Weightage || '') + '</td><td class="num">' + (Number(r.Days_Late) > 0 ? esc(r.Days_Late) : '') + '</td><td class="num"><b class="' + (pt < 0 ? 'neg' : pt === 100 ? 'pos' : '') + '">' + pt + '</b></td></tr>';
+        }).join('');
+        detail = '<tr class="drow"><td colspan="9">' + (lines ? '<table class="sub"><tr><th>Date</th><th>Task</th><th>Reason</th><th>Weightage</th><th class="num">Days late</th><th class="num">Points</th></tr>' + lines + '</table>' : '<div class="hint">No scored tasks in this period.</div>') + '</td></tr>';
+      }
+      return main + detail;
+    }).join('');
+    q('#board').innerHTML = '<div class="tbl-wrap"><table class="tbl">' + head + body + '</table></div>';
+  }
+
+  function load() {
+    return Promise.all([A.call('getScores'), users ? Promise.resolve(users) : A.call('getUsers')]).then(function (r) {
+      rows = r[0]; users = r[1]; render();
+    }).catch(function (e) {
+      if (/wrong name or pin/i.test(e.message)) { A.logout(); return; }
+      q('#board').innerHTML = '<div class="empty"><b>Could not load scores.</b><br>' + esc(e.message) + '<br><br><button class="btn" id="retry">Try again</button></div>';
+      q('#retry').addEventListener('click', load);
+    });
+  }
+  q('#period').addEventListener('click', function (e) { var b = e.target.closest('[data-p]'); if (b) { period = b.dataset.p; render(); } });
+  q('#board').addEventListener('click', function (e) {
+    var r = e.target.closest('.prow.click'); if (!r || e.target.closest('a')) return;
+    open[r.dataset.name] = !open[r.dataset.name]; render();
+  });
+  q('#btnRefresh').addEventListener('click', function (e) { A.busy(e.currentTarget, load); });
+  load();
+})();
+</script>
+</body>
+</html>
