@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tasks | Team Tasks 2027</title>
+<link rel="icon" href="logo-small.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="container">
+  <div class="page-head">
+    <div><h1 id="title">Tasks</h1><p id="sub"></p></div>
+    <div class="head-actions">
+      <button class="btn ghost" id="btnRefresh">Refresh</button>
+      <button class="btn" id="btnNew" disabled>+ New task</button>
+    </div>
+  </div>
+  <section class="stats" id="stats"></section>
+  <div class="toolbar">
+    <div class="pills" id="scope"></div>
+    <div class="pills" id="state"></div>
+    <input class="search" id="search" type="search" placeholder="Search tasks...">
+  </div>
+  <section class="list" id="list"><div class="empty">Loading tasks...</div></section>
+</main>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script src="ticket.js"></script>
+<script>
+(function () {
+  var A = window.AAB, q = A.q, esc = A.esc;
+  A.configWarning();
+  var user = A.requireLogin();
+  if (!user) return;
+  A.renderTopbar('tasks');
+
+  var admin = user.role === 'admin';
+  var tasks = [], scores = [], users = null;
+  var scope = admin ? 'all' : 'mine', state = 'open', query = '';
+
+  q('#title').textContent = admin ? 'All tasks' : 'My tasks';
+  q('#sub').textContent = admin ? 'Every task across the team.' : 'Tasks you own, and tasks you assigned to others.';
+
+  function closed(t) { return t.Status === 'Completed' || t.Status === 'Cancelled'; }
+  function due(t) { return String(t.Due_Date).slice(0, 10); }
+
+  // ---------- stats ----------
+  function renderStats() {
+    var today = A.todayStr(), base = admin ? tasks : tasks.filter(function (t) { return t.Owner === user.name; });
+    var open = base.filter(function (t) { return !closed(t); });
+    var overdue = open.filter(function (t) { return t.Status !== 'Hold' && due(t) < today; }).length;
+    var tiles;
+    if (admin) {
+      var wait = open.filter(function (t) { return t.Pending_Request === 'Hold' || t.Pending_Request === 'Cancel'; }).length;
+      var re = open.filter(function (t) { return t.Pending_Request === 'Reassign'; }).length;
+      tiles = [['', open.length, 'Open tasks'], ['bad', overdue, 'Overdue'], ['warn', wait, 'Waiting for your approval'], ['warn', re, 'Waiting to be reassigned']];
+    } else {
+      var soon = open.filter(function (t) { var d = A.dayDiff(today, due(t)); return t.Status !== 'Hold' && d >= 0 && d <= 2; }).length;
+      var total = scores.reduce(function (s, r) { return s + Number(r.Points || 0); }, 0);
+      tiles = [['', open.length, 'My open tasks'], ['warn', soon, 'Due in the next 2 days'], ['bad', overdue, 'Overdue'],
+               ['good', (total < 0 ? '\u2212' + Math.abs(total) : total), 'My score (' + scores.length + ' entr' + (scores.length === 1 ? 'y' : 'ies') + ')']];
+    }
+    q('#stats').innerHTML = tiles.map(function (t) { return '<div class="stat ' + t[0] + '"><b>' + t[1] + '</b><span>' + t[2] + '</span></div>'; }).join('');
+  }
+
+  // ---------- filters ----------
+  function scopeList() {
+    return admin ? [['all', 'All tasks'], ['action', 'Needs action']] : [['mine', 'Mine'], ['by', 'Assigned by me']];
+  }
+  function inScope(t) {
+    if (scope === 'mine') return t.Owner === user.name;
+    if (scope === 'by') return t.Created_By === user.name && t.Owner !== user.name;
+    if (scope === 'action') return !closed(t) && t.Pending_Request && t.Pending_Request !== 'None';
+    return true;
+  }
+  function renderPills() {
+    var sc = tasks.filter(inScope);
+    var nOpen = sc.filter(function (t) { return !closed(t); }).length;
+    q('#scope').innerHTML = scopeList().map(function (s) { return '<button data-scope="' + s[0] + '" class="' + (scope === s[0] ? 'on' : '') + '">' + s[1] + '</button>'; }).join('');
+    q('#state').innerHTML = '<button data-state="open" class="' + (state === 'open' ? 'on' : '') + '">Open (' + nOpen + ')</button>' +
+      '<button data-state="closed" class="' + (state === 'closed' ? 'on' : '') + '">Closed (' + (sc.length - nOpen) + ')</button>';
+  }
+
+  function renderList() {
+    var ql = query.toLowerCase();
+    var list = tasks.filter(inScope).filter(function (t) { return state === 'closed' ? closed(t) : !closed(t); }).filter(function (t) {
+      return !ql || (t.Task_ID + ' ' + t.Subject + ' ' + t.Owner + ' ' + t.Created_By).toLowerCase().indexOf(ql) >= 0;
+    });
+    if (state === 'open') list.sort(function (a, b) { return due(a).localeCompare(due(b)) || a.Task_ID.localeCompare(b.Task_ID); });
+    else list.sort(function (a, b) { return String(b.Closed_At).localeCompare(String(a.Closed_At)); });
+    q('#list').innerHTML = list.length ? list.map(function (t) { return Ticket.html(t, user); }).join('')
+      : '<div class="empty">' + (query ? 'No task matches your search.' : state === 'open' ? 'No open tasks here. Enjoy the calm, or create a new one.' : 'No closed tasks yet.') + '</div>';
+  }
+  function renderAll() { renderStats(); renderPills(); renderList(); }
+
+  // ---------- data ----------
+  function load() {
+    var btn = q('#btnRefresh');
+    return Promise.all([A.call('getTasks'), A.call('getScores'), users ? Promise.resolve(users) : A.call('getUsers')]).then(function (r) {
+      tasks = r[0]; scores = r[1]; users = r[2];
+      q('#btnNew').disabled = false;
+      renderAll();
+    }).catch(function (e) {
+      if (/wrong name or pin/i.test(e.message)) { A.logout(); return; }
+      q('#list').innerHTML = '<div class="empty"><b>Could not load tasks.</b><br>' + esc(e.message) + '<br><br><button class="btn" id="retry">Try again</button></div>';
+      q('#retry').addEventListener('click', load);
+    });
+  }
+
+  var ctx = {
+    user: user,
+    get users() { return users; },
+    find: function (id) { return tasks.filter(function (t) { return t.Task_ID === id; })[0]; },
+    reload: load
+  };
+  Ticket.bind(q('#list'), ctx);
+
+  q('#scope').addEventListener('click', function (e) { var b = e.target.closest('[data-scope]'); if (b) { scope = b.dataset.scope; renderAll(); } });
+  q('#state').addEventListener('click', function (e) { var b = e.target.closest('[data-state]'); if (b) { state = b.dataset.state; renderAll(); } });
+  q('#search').addEventListener('input', function (e) { query = e.target.value.trim(); renderList(); });
+  q('#btnRefresh').addEventListener('click', function (e) { A.busy(e.currentTarget, load); });
+  q('#btnNew').addEventListener('click', function () { if (users) Ticket.openCreate(ctx); });
+
+  // quiet refresh every 2 minutes, unless someone is typing in a dialog or a comment box
+  setInterval(function () {
+    if (document.hidden || q('.overlay') || q('.activity')) return;
+    load();
+  }, 120000);
+
+  load();
+})();
+</script>
+</body>
+</html>

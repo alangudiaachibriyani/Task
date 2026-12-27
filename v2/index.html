@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in | Team Tasks 2027</title>
+<link rel="icon" href="logo-small.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="login-wrap">
+  <form class="login-card" id="form" autocomplete="off">
+    <img src="logo.png" alt="Alangudi Aachi Biriyani">
+    <h1>Team Tasks 2027</h1>
+    <p class="sub">Sign in with your name and PIN</p>
+    <div class="login-err" id="err"></div>
+    <div class="field">
+      <label for="who">Your name</label>
+      <select id="who" required><option value="">Loading names...</option></select>
+    </div>
+    <div class="field">
+      <label for="pin">PIN</label>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off" required placeholder="Enter your PIN">
+    </div>
+    <button class="btn" id="go" type="submit">Sign in</button>
+    <div class="foot">Alangudi Aachi Biriyani &middot; Anna Nagar, Chennai</div>
+  </form>
+</div>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  var A = window.AAB;
+  A.configWarning();
+  if (A.loadSession() && A.loadSession().pin) { location.replace('tasks.html'); return; }
+
+  var who = A.q('#who'), pin = A.q('#pin'), err = A.q('#err'), go = A.q('#go');
+  function showErr(m) { err.textContent = m; err.style.display = m ? 'block' : 'none'; }
+
+  function loadNames() {
+    showErr('');
+    A.call('getUsers').then(function (u) {
+      var opts = '<option value="">Select your name</option>' +
+        u.staff.map(function (n) { return '<option>' + A.esc(n) + '</option>'; }).join('') +
+        '<option value="' + A.esc(u.admin) + '">' + A.esc(u.admin) + ' (Admin)</option>';
+      who.innerHTML = opts;
+    }).catch(function (e) {
+      who.innerHTML = '<option value="">Could not load names</option>';
+      showErr(e.message + ' Reload the page to try again.');
+    });
+  }
+  loadNames();
+
+  A.q('#form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!who.value) { showErr('Please select your name.'); return; }
+    showErr('');
+    A.busy(go, function () {
+      return A.call('login', { name: who.value, pin: pin.value.trim() }).then(function (u) {
+        A.saveSession({ name: u.name, pin: pin.value.trim(), role: u.role });
+        location.href = 'tasks.html';
+      }).catch(function (ex) { showErr(ex.message); pin.value = ''; pin.focus(); });
+    });
+  });
+})();
+</script>
+</body>
+</html>
